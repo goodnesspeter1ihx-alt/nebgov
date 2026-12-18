@@ -2303,19 +2303,42 @@ export function subscribeToBondRefunded(
   }, opts);
 }
 
-export interface BondSlashedEventData { proposer: string; descriptionHash: unknown; amount: bigint; recipient: string }
-export function parseBondSlashedEvent(event: SorobanEvent): BondSlashedEventData | null {
-  if (event.topic[0] !== "BondSlashed") return null;
-  const data = eventFields(event.value, ["description_hash", "amount", "recipient"]);
+export interface BondReleasedEventData { proposalId: bigint; proposer: string; amount: bigint }
+export function parseBondReleasedEvent(event: SorobanEvent): BondReleasedEventData | null {
+  if (event.topic[0] !== "BondReleased") return null;
+  const proposalId = toBigInt(event.topic[1]);
+  if (proposalId === null) return null;
+  const data = eventFields(event.value, ["proposer", "amount"]);
   if (!data) return null;
-  if (typeof event.topic[1] !== "string") return null;
-  const proposer = event.topic[1];
-  const descriptionHash = data.description_hash;
+  if (typeof data.proposer !== "string") return null;
+  const proposer = data.proposer;
   const amount = toBigInt(data.amount);
   if (amount === null) return null;
+  return { proposalId, proposer, amount };
+}
+export function subscribeToBondReleased(
+  contractAddress: string,
+  callback: (event: BondReleasedEventData) => void,
+  opts: SubscriptionOptions
+): () => void {
+  return createTopicSubscription(contractAddress, "BondReleased", (event) => {
+    const parsed = parseBondReleasedEvent(event);
+    if (parsed) callback(parsed);
+  }, opts);
+}
+
+export interface BondSlashedEventData { proposalId: bigint; recipient: string; amount: bigint }
+export function parseBondSlashedEvent(event: SorobanEvent): BondSlashedEventData | null {
+  if (event.topic[0] !== "BondSlashed") return null;
+  const proposalId = toBigInt(event.topic[1]);
+  if (proposalId === null) return null;
+  const data = eventFields(event.value, ["recipient", "amount"]);
+  if (!data) return null;
   if (typeof data.recipient !== "string") return null;
   const recipient = data.recipient;
-  return { proposer, descriptionHash, amount, recipient };
+  const amount = toBigInt(data.amount);
+  if (amount === null) return null;
+  return { proposalId, recipient, amount };
 }
 export function subscribeToBondSlashed(
   contractAddress: string,
@@ -2456,6 +2479,28 @@ export function subscribeToRecurringStreamCancelled(
 ): () => void {
   return createTopicSubscription(contractAddress, "StrmCancel", (event) => {
     const parsed = parseRecurringStreamCancelledEvent(event);
+    if (parsed) callback(parsed);
+  }, opts);
+}
+
+export interface RecurringStreamCompletedEventData { streamId: bigint; totalStreamed: bigint }
+export function parseRecurringStreamCompletedEvent(event: SorobanEvent): RecurringStreamCompletedEventData | null {
+  if (event.topic[0] !== "StrmCompleted") return null;
+  const data = eventFields(event.value, ["stream_id", "total_streamed"]);
+  if (!data) return null;
+  const streamId = toBigInt(data.stream_id);
+  if (streamId === null) return null;
+  const totalStreamed = toBigInt(data.total_streamed);
+  if (totalStreamed === null) return null;
+  return { streamId, totalStreamed };
+}
+export function subscribeToRecurringStreamCompleted(
+  contractAddress: string,
+  callback: (event: RecurringStreamCompletedEventData) => void,
+  opts: SubscriptionOptions
+): () => void {
+  return createTopicSubscription(contractAddress, "StrmCompleted", (event) => {
+    const parsed = parseRecurringStreamCompletedEvent(event);
     if (parsed) callback(parsed);
   }, opts);
 }

@@ -60,6 +60,8 @@ const TOPIC_MAP: Record<string, string> = {
   MembershipRotated: "MembershipRotated",
   ThresholdUpdated: "ThresholdUpdated",
   ActionTtlUpdated: "ActionTtlUpdated",
+  Wrapped: "Wrapped",
+  Unwrapped: "Unwrapped",
 };
 
 export interface IndexerConfig {
@@ -77,6 +79,7 @@ export interface IndexerConfig {
   convictionVotingAddress?: string;
   signalAnchorAddress?: string;
   treasuryStrategiesAddress?: string;
+  treasuryStreamsAddress?: string;
   optimisticGovernorAddress?: string;
   voteEscrowAddress?: string;
   guardianCouncilAddress?: string;
@@ -119,20 +122,27 @@ export async function processEvents(
     if (config.timelockAddress) contractIds.push(config.timelockAddress);
     if (config.convictionVotingAddress) contractIds.push(config.convictionVotingAddress);
     if (config.signalAnchorAddress) contractIds.push(config.signalAnchorAddress);
+    if (config.treasuryStrategiesAddress)
+      contractIds.push(config.treasuryStrategiesAddress);
+    if (config.treasuryStreamsAddress)
+      contractIds.push(config.treasuryStreamsAddress);
     if (config.optimisticGovernorAddress)
       contractIds.push(config.optimisticGovernorAddress);
     if (config.voteEscrowAddress) contractIds.push(config.voteEscrowAddress);
     if (config.guardianCouncilAddress)
       contractIds.push(config.guardianCouncilAddress);
 
+    const filters = [];
+    for (let i = 0; i < contractIds.length; i += 5) {
+      filters.push({
+        type: "contract" as const,
+        contractIds: contractIds.slice(i, i + 5),
+      });
+    }
+
     const response = await server.getEvents({
       startLedger,
-      filters: [
-        {
-          type: "contract",
-          contractIds,
-        },
-      ],
+      filters,
       limit: 200,
     });
 
@@ -204,6 +214,11 @@ export async function processEvents(
         config.treasuryStrategiesAddress &&
         contractId === config.treasuryStrategiesAddress
       );
+      const isTreasuryStreams = !!(
+        contractId &&
+        config.treasuryStreamsAddress &&
+        contractId === config.treasuryStreamsAddress
+      );
       const isOptimisticGovernor = !!(
         contractId &&
         config.optimisticGovernorAddress &&
@@ -256,10 +271,12 @@ export async function processEvents(
           switch (eventType) {
             case "deposit":
             case "Deposit":
+            case "Wrapped":
               await handleWrapperDeposit(event, topics);
               break;
             case "withdraw":
             case "Withdraw":
+            case "Unwrapped":
               await handleWrapperWithdraw(event, topics);
               break;
             case "DelegateChanged":
@@ -435,6 +452,8 @@ export async function processEvents(
             default:
               break;
           }
+        } else if (isTreasuryStreams) {
+          handleTreasuryStreamsEvent(event, eventType, topics);
         } else if (isOptimisticGovernor) {
           await handleOptimisticGovernorEvent(event, eventType, topics);
         } else if (isVoteEscrow) {
@@ -638,22 +657,58 @@ async function handleOptimisticGovernorEvent(
         [proposalId],
       );
       break;
+    case "ProposalExpired":
+      await pool.query(
+        "UPDATE optimistic_proposals SET state = 'expired', expired_at_ledger = $2, updated_at = NOW() WHERE proposal_id = $1",
+        [proposalId, event.ledger],
+      );
+      break;
+    case "BondReleased": {
+      const amount = String(values[0]);
+      const recipient = String(values[1]);
+      await pool.query(
+        "UPDATE optimistic_proposals SET bond_released_amount = $2, bond_released_recipient = $3, updated_at = NOW() WHERE proposal_id = $1",
+        [proposalId, amount, recipient],
+      );
+      break;
+    }
+    case "BondSlashed": {
+      const amount = String(values[0]);
+      const recipient = String(values[1]);
+      await pool.query(
+        "UPDATE optimistic_proposals SET bond_slashed_amount = $2, bond_slashed_recipient = $3, updated_at = NOW() WHERE proposal_id = $1",
+        [proposalId, amount, recipient],
+      );
+      break;
+    }
+    case "ConfigUpdated":
+    case "BondConfigUpdated":
+    case "AdminUpdated":
+      break;
     default:
       return;
   }
   invalidatePattern("optimistic:");
-  const wsTypes: Record<string, WsEventType> = {
+  const wsTypes: Record<string, WsEventType | undefined> = {
     ProposalCreated: "optimistic_proposal_created",
     ObjectionCast: "optimistic_objection_cast",
     ProposalObjected: "optimistic_proposal_objected",
     ProposalPassed: "optimistic_proposal_passed",
     ProposalExecuted: "optimistic_proposal_executed",
     ProposalCancelled: "optimistic_proposal_cancelled",
+    ProposalExpired: "optimistic_proposal_expired",
+    BondReleased: "optimistic_bond_released",
+    BondSlashed: "optimistic_bond_slashed",
+    ConfigUpdated: undefined,
+    BondConfigUpdated: undefined,
+    AdminUpdated: undefined,
   };
-  broadcast({
-    type: wsTypes[eventType],
-    data: { proposal_id: proposalId, ledger: event.ledger },
-  });
+  if (wsTypes[eventType]) {
+    broadcast({
+      type: wsTypes[eventType],
+      data: { proposal_id: proposalId, ledger: event.ledger },
+    });
+  }
 }
 
 function indexerEventId(

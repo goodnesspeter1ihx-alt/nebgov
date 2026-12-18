@@ -288,6 +288,8 @@ export {
   subscribeToBondLocked,
   parseBondRefundedEvent,
   subscribeToBondRefunded,
+  parseBondReleasedEvent,
+  subscribeToBondReleased,
   parseBondSlashedEvent,
   subscribeToBondSlashed,
   parseBondAmountUpdatedEvent,
@@ -302,6 +304,8 @@ export {
   subscribeToRecurringStreamResumed,
   parseRecurringStreamCancelledEvent,
   subscribeToRecurringStreamCancelled,
+  parseRecurringStreamCompletedEvent,
+  subscribeToRecurringStreamCompleted,
 } from "./events";
 export type {
   OptimisticProposalCreatedEventData,
@@ -321,6 +325,7 @@ export type {
   StrategyWithdrawalClaimedEventData,
   BondLockedEventData,
   BondRefundedEventData,
+  BondReleasedEventData,
   BondSlashedEventData,
   BondAmountUpdatedEventData,
   RecurringStreamCreatedEventData,
@@ -328,4 +333,5 @@ export type {
   RecurringStreamPausedEventData,
   RecurringStreamResumedEventData,
   RecurringStreamCancelledEventData,
+  RecurringStreamCompletedEventData,
 } from "./events";

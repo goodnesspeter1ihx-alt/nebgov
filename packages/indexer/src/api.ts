@@ -2838,5 +2838,100 @@ export function createApp(server: SorobanRpc.Server): express.Application {
     },
   );
 
+  // --- Guardian Council endpoints ---
+
+  app.get("/guardian-council/members", async (_req: Request, res: Response): Promise<void> => {
+    const key = "guardian-council:members";
+    try {
+      const data = await cached(key, TTL.stats, async () => {
+        const result = await pool.query(
+          `SELECT member, added_at_ledger, removed_at_ledger
+           FROM guardian_council_members
+           ORDER BY added_at_ledger DESC`,
+        );
+        return { data: result.rows };
+      });
+      res.json(data);
+    } catch {
+      res.status(500).json({ error: "Internal server error" });
+    }
+  });
+
+  app.get("/guardian-council/actions", async (req: Request, res: Response): Promise<void> => {
+    const pagination = parsePagination(
+      req.query.limit,
+      req.query.offset,
+      20,
+      100,
+    );
+    if (!pagination) {
+      res.status(400).json({ error: "Invalid pagination parameters" });
+      return;
+    }
+    const { limit, offset } = pagination;
+    const status = req.query.status
+      ? String(req.query.status)
+      : undefined;
+    const validStates = ["pending", "executed", "expired"];
+    if (status && !validStates.includes(status)) {
+      res.status(400).json({
+        error: `status must be one of: ${validStates.join(", ")}`,
+      });
+      return;
+    }
+    const key = `guardian-council:actions:${status ?? "all"}:${limit}:${offset}`;
+    try {
+      const data = await cached(key, TTL.stats, async () => {
+        let query = "SELECT * FROM guardian_council_actions";
+        const params: unknown[] = [];
+        if (status === "pending") {
+          query += " WHERE executed = FALSE AND expired = FALSE";
+        } else if (status === "executed") {
+          query += " WHERE executed = TRUE";
+        } else if (status === "expired") {
+          query += " WHERE expired = TRUE";
+        }
+        query += " ORDER BY created_at_ledger DESC LIMIT $" + (params.length + 1) + " OFFSET $" + (params.length + 2);
+        params.push(limit, offset);
+        const result = await pool.query(query, params);
+        return { data: result.rows };
+      });
+      res.json(data);
+    } catch {
+      res.status(500).json({ error: "Internal server error" });
+    }
+  });
+
+  app.get("/guardian-council/actions/:id", async (req: Request, res: Response): Promise<void> => {
+    const key = `guardian-council:actions:${req.params.id}`;
+    try {
+      const data = await cached(key, TTL.stats, async () => {
+        const result = await pool.query(
+          "SELECT * FROM guardian_council_actions WHERE action_id = $1",
+          [req.params.id],
+        );
+        if (!result.rows[0]) {
+          return null;
+        }
+        const action = result.rows[0];
+        const approvalsResult = await pool.query(
+          "SELECT * FROM guardian_council_approvals WHERE action_id = $1 ORDER BY approved_at_ledger ASC",
+          [req.params.id],
+        );
+        return {
+          action,
+          approvals: approvalsResult.rows,
+        };
+      });
+      if (!data) {
+        res.status(404).json({ error: "Guardian council action not found" });
+        return;
+      }
+      res.json(data);
+    } catch {
+      res.status(500).json({ error: "Internal server error" });
+    }
+  });
+
   return app;
 }
