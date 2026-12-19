@@ -1917,8 +1917,74 @@ export const subscribeToLiquidityAdded = (a:string,c:(e:SorobanEvent)=>void,o:Su
 export const subscribeToLiquidityRemoved = (a:string,c:(e:SorobanEvent)=>void,o:SubscriptionOptions) => createTopicSubscription(a,"LiquidityRemoved",c,o);
 export const subscribeToSwap = (a:string,c:(e:SorobanEvent)=>void,o:SubscriptionOptions) => createTopicSubscription(a,"Swap",c,o);
 export const subscribeToPoolFeeUpdated = (a:string,c:(e:SorobanEvent)=>void,o:SubscriptionOptions) => createTopicSubscription(a,"PoolFeeUpdated",c,o);
+// ── Token-votes wrapper events ────────────────────────────────────────────────
 
+export interface WrapperWrappedEventData { account: string; amount: bigint }
+export function parseWrapperWrappedEvent(event: SorobanEvent): WrapperWrappedEventData | null {
+  if (event.topic[0] !== "Wrapped" || !Array.isArray(event.value) || event.value.length < 2) return null;
+  const amount = toBigInt(event.value[1]);
+  if (amount === null) return null;
+  return { account: String(event.value[0] ?? event.topic[1] ?? ""), amount };
+}
 
+export interface WrapperUnwrappedEventData { account: string; amount: bigint }
+export function parseWrapperUnwrappedEvent(event: SorobanEvent): WrapperUnwrappedEventData | null {
+  if (event.topic[0] !== "Unwrapped" || !Array.isArray(event.value) || event.value.length < 2) return null;
+  const amount = toBigInt(event.value[1]);
+  if (amount === null) return null;
+  return { account: String(event.value[0] ?? event.topic[1] ?? ""), amount };
+}
+
+export interface WrapperDelegateEventData { delegator: string; oldDelegatee: string; newDelegatee: string }
+export function parseWrapperDelegateEvent(event: SorobanEvent): WrapperDelegateEventData | null {
+  if (event.topic[0] !== "delegate" || !Array.isArray(event.value) || event.value.length < 2) return null;
+  return {
+    delegator: String(event.topic[1] ?? ""),
+    oldDelegatee: String(event.value[0] ?? ""),
+    newDelegatee: String(event.value[1] ?? ""),
+  };
+}
+
+export interface WithdrawalLockedEventData { account: string; lockedUntilLedger: number; ledger: number }
+export function parseWithdrawalLockedEvent(event: SorobanEvent): WithdrawalLockedEventData | null {
+  if (event.topic[0] !== "lock_wd" || !Array.isArray(event.value) || event.value.length < 3) return null;
+  const lockedUntilLedger = toNumber(event.value[1]);
+  const ledger = toNumber(event.value[2]);
+  if (lockedUntilLedger === null || ledger === null) return null;
+  return { account: String(event.value[0] ?? ""), lockedUntilLedger, ledger };
+}
+
+export function subscribeToWrapperWrapped(
+  wrapperAddress: string,
+  callback: (event: SorobanEvent) => void,
+  opts: SubscriptionOptions
+): () => void {
+  return createTopicSubscription(wrapperAddress, "Wrapped", callback, opts);
+}
+
+export function subscribeToWrapperUnwrapped(
+  wrapperAddress: string,
+  callback: (event: SorobanEvent) => void,
+  opts: SubscriptionOptions
+): () => void {
+  return createTopicSubscription(wrapperAddress, "Unwrapped", callback, opts);
+}
+
+export function subscribeToWrapperDelegate(
+  wrapperAddress: string,
+  callback: (event: SorobanEvent) => void,
+  opts: SubscriptionOptions
+): () => void {
+  return createTopicSubscription(wrapperAddress, "delegate", callback, opts);
+}
+
+export function subscribeToWithdrawalLocked(
+  wrapperAddress: string,
+  callback: (event: SorobanEvent) => void,
+  opts: SubscriptionOptions
+): () => void {
+  return createTopicSubscription(wrapperAddress, "lock_wd", callback, opts);
+}
 
 // ── Standalone governance and treasury contract events ───────────────────────
 // Event names are namespaced to avoid collisions with core governor/budget streams.

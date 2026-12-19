@@ -35,7 +35,8 @@ export { WrapperClient } from "./wrapper";
 export type { WrapperConfig } from "./wrapper";
 export { CoSponsorshipClient } from "./coSponsorship";
 export type { CoSponsorshipConfig } from "./coSponsorship";
-export { SignalingClient, canonicalSignalPayload, sep53Digest } from "./signaling";
+export { SignalingClient, canonicalSignalPayload, sep53Digest, sep53DigestSync } from "./signaling";
+export { BackendAuthClient } from "./backendAuth";
 export { ProposalBondsClient } from "./proposalBonds";
 export type { ProposalBondsConfig } from "./proposalBonds";
 export { VotingRewardsClient } from "./votingRewards";
@@ -134,6 +135,10 @@ export {
   subscribeToFailedOpSkipped,
   subscribeToBatchFullyComplete,
   subscribeToResultAnchored,
+  subscribeToWrapperWrapped,
+  subscribeToWrapperUnwrapped,
+  subscribeToWrapperDelegate,
+  subscribeToWithdrawalLocked,
 } from "./events";
 export type {
   SorobanEvent,
@@ -184,6 +189,10 @@ export type {
   FailedOpRetriedEventData,
   FailedOpSkippedEventData,
   BatchFullyCompleteEventData,
+  WrapperWrappedEventData,
+  WrapperUnwrappedEventData,
+  WrapperDelegateEventData,
+  WithdrawalLockedEventData,
 } from "./events";
 export {
   parseProposalCreatedEvent,
@@ -232,6 +241,10 @@ export {
   parseFailedOpRetriedEvent,
   parseFailedOpSkippedEvent,
   parseBatchFullyCompleteEvent,
+  parseWrapperWrappedEvent,
+  parseWrapperUnwrappedEvent,
+  parseWrapperDelegateEvent,
+  parseWithdrawalLockedEvent,
 } from "./events";
 export * from "./types";
 export { ConvictionVotingClient } from "./convictionVoting";

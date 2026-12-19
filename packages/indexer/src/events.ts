@@ -30,6 +30,8 @@ const TOPIC_MAP: Record<string, string> = {
   del_chsh: "DelegateChanged",
   config_updated: "ConfigUpdated",
   upgraded: "GovernorUpgraded",
+  pauser_changed: "PauserChanged",
+  admin_changed: "AdminChanged",
   // New-form (already canonical — identity mappings keep the map exhaustive)
   ProposalCreated: "ProposalCreated",
   VoteCast: "VoteCast",
@@ -40,11 +42,14 @@ const TOPIC_MAP: Record<string, string> = {
   DelegateChanged: "DelegateChanged",
   ConfigUpdated: "ConfigUpdated",
   GovernorUpgraded: "GovernorUpgraded",
+  GovernorDeployed: "GovernorDeployed",
   ReputationUpdated: "ReputationUpdated",
   EffectiveThresholdChanged: "EffectiveThresholdChanged",
   DelegatedBySig: "DelegatedBySig",
   PermitsInvalidated: "PermitsInvalidated",
   RelayerWhitelistUpdated: "RelayerWhitelistUpdated",
+  PauserChanged: "PauserChanged",
+  AdminChanged: "AdminChanged",
   stream_created: "stream_created",
   stream_spend: "stream_spend",
   stream_batch: "stream_batch",
@@ -264,6 +269,33 @@ export async function processEvents(
                 config.treasuryStateReader,
               );
               break;
+            case "ActionProposed_Treasury":
+              await handleTreasuryActionProposed(event, topics);
+              break;
+            case "ActionApproved_Treasury":
+              await handleTreasuryActionApproved(event, topics);
+              break;
+            case "ApprovalRevoked_Treasury":
+              await handleTreasuryApprovalRevoked(event, topics);
+              break;
+            case "ActionExecuted_Treasury":
+              await handleTreasuryActionExecuted(event, topics);
+              break;
+            case "ActionCancelled_Treasury":
+              await handleTreasuryActionCancelled(event, topics);
+              break;
+            case "SignerSlashed":
+              await handleTreasurySignerSlashed(event, topics);
+              break;
+            case "SignerUnslashed":
+              await handleTreasurySignerUnslashed(event, topics);
+              break;
+            case "OwnershipProposed":
+              await handleTreasuryOwnershipProposed(event, topics);
+              break;
+            case "OwnershipTransferred":
+              await handleTreasuryOwnershipTransferred(event, topics);
+              break;
             default:
               break;
           }
@@ -278,6 +310,9 @@ export async function processEvents(
             case "Withdraw":
             case "Unwrapped":
               await handleWrapperWithdraw(event, topics);
+              break;
+            case "lock_wd":
+              await handleWrapperWithdrawalLock(event, topics);
               break;
             case "DelegateChanged":
               await handleDelegateChanged(event, topics);
@@ -336,6 +371,9 @@ export async function processEvents(
             case "BondSlashed":
               await handleBondSlashed(event, topics);
               break;
+            case "BondAmountUpdated":
+              await handleBondAmountUpdated(event, topics);
+              break;
             default:
               break;
           }
@@ -367,6 +405,18 @@ export async function processEvents(
               break;
             case "SplitUndelegated":
               await handleSplitUndelegated(event, topics);
+              break;
+            case "pruned":
+              await handleTokenVotesPruned(event, topics);
+              break;
+            case "ret_set":
+              await handleTokenVotesRetentionSet(event, topics);
+              break;
+            case "v_active":
+              await handleTokenVotesActiveVotes(event, topics);
+              break;
+            case "del_revk":
+              await handleTokenVotesDelegationRevoked(event, topics);
               break;
             default:
               break;
@@ -460,6 +510,14 @@ export async function processEvents(
           await handleVoteEscrowEvent(event, eventType, topics);
         } else if (isGuardianCouncil) {
           await handleGuardianCouncilEvent(event, eventType, topics);
+        } else if (isGovernorFactory) {
+          switch (eventType) {
+            case "GovernorDeployed":
+              await handleGovernorDeployed(event, topics);
+              break;
+            default:
+              break;
+          }
         } else {
           switch (eventType) {
             case "ProposalCreated":
@@ -494,6 +552,9 @@ export async function processEvents(
               break;
             case "EffectiveThresholdChanged":
               await handleEffectiveThresholdChanged(event, topics);
+              break;
+            case "PauserChanged":
+              await handlePauserChanged(event, topics);
               break;
             default:
               break;
@@ -577,6 +638,17 @@ async function handleConvictionEvent(
         [proposalId],
       );
       break;
+    case "AdminChanged": {
+      const oldAdmin = values[0] ? String(values[0]) : null;
+      const newAdmin = values[1] ? String(values[1]) : null;
+      await handleConvictionAdminChanged(event, oldAdmin, newAdmin);
+      break;
+    }
+    case "ConfigUpdated": {
+      const configData = values[0] ? (typeof values[0] === "object" ? stringifyJson(values[0]) : String(values[0])) : null;
+      await handleConvictionConfigUpdated(event, configData);
+      break;
+    }
     default:
       return;
   }
@@ -587,6 +659,8 @@ async function handleConvictionEvent(
     ConvictionUpdated: "conviction_conviction_updated",
     ProposalExecuted: "conviction_proposal_executed",
     ProposalCancelled: "conviction_proposal_cancelled",
+    AdminChanged: "conviction_admin_changed",
+    ConfigUpdated: "conviction_config_updated",
   };
   broadcast({
     type: wsTypes[eventType],
@@ -2699,6 +2773,48 @@ async function handleGovernorUpgraded(
   );
 }
 
+async function handlePauserChanged(
+  event: SorobanRpc.Api.EventResponse,
+  topics: unknown[],
+): Promise<void> {
+  const data = scValToNative(event.value) as Record<string, unknown>;
+  const oldPauser = data.old_pauser ? String(data.old_pauser) : null;
+  const newPauser = data.new_pauser ? String(data.new_pauser) : null;
+
+  await pool.query(
+    `INSERT INTO pauser_changes (old_pauser, new_pauser, ledger)
+     VALUES ($1, $2, $3)`,
+    [oldPauser, newPauser, event.ledger],
+  );
+}
+
+async function handleConvictionAdminChanged(
+  event: SorobanRpc.Api.EventResponse,
+  oldAdmin: string | null,
+  newAdmin: string | null,
+): Promise<void> {
+  const contractId = (event as any).contractId as string;
+
+  await pool.query(
+    `INSERT INTO conviction_config_history (contract_address, event_type, old_admin, new_admin, ledger)
+     VALUES ($1, $2, $3, $4, $5)`,
+    [contractId, "AdminChanged", oldAdmin, newAdmin, event.ledger],
+  );
+}
+
+async function handleConvictionConfigUpdated(
+  event: SorobanRpc.Api.EventResponse,
+  configData: string | null,
+): Promise<void> {
+  const contractId = (event as any).contractId as string;
+
+  await pool.query(
+    `INSERT INTO conviction_config_history (contract_address, event_type, config_data, ledger)
+     VALUES ($1, $2, $3, $4)`,
+    [contractId, "ConfigUpdated", configData, event.ledger],
+  );
+}
+
 const SNAPSHOT_INTERVAL_LEDGERS = 100;
 
 export async function maybeTakeGovernanceSnapshot(
@@ -3442,5 +3558,40 @@ async function handleTimelockBatchFullyComplete(
   broadcast({
     type: "timelock_batch_fully_complete",
     data: { batch_op_id: batchOpId, ledger: event.ledger },
+  });
+}
+
+async function handleGovernorDeployed(
+  event: SorobanRpc.Api.EventResponse,
+  topics: unknown[],
+): Promise<void> {
+  const deployer = (topics[1] as string) ?? "";
+  const raw = scValToNative(event.value) as Record<string, unknown>;
+  const governorId = String(raw.id as bigint | number | string);
+  const governor = String(raw.governor ?? "");
+  const timelock = String(raw.timelock ?? "");
+  const tokenVotes = String(raw.token_votes ?? "");
+  const deployedAt = Number(raw.timestamp);
+  const eventId = (event as SorobanRpc.Api.EventResponse & { id?: string }).id ?? "";
+  const txHash = event.txHash ?? "";
+
+  await pool.query(
+    `INSERT INTO factory_governors
+       (governor_id, governor, timelock, token_votes, deployer, deployed_at, ledger, event_id, transaction_hash)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+    [governorId, governor, timelock, tokenVotes, deployer, deployedAt, event.ledger, eventId, txHash],
+  );
+  invalidatePattern("factory:governors:");
+  broadcast({
+    type: "governor_deployed",
+    data: {
+      governor_id: governorId,
+      governor,
+      timelock,
+      token_votes: tokenVotes,
+      deployer,
+      deployed_at: deployedAt,
+      ledger: event.ledger,
+    },
   });
 }
